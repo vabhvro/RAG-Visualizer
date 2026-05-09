@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resource Allocation Graph Visualizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg:        #060a10;
+      --surface:   #0d1117;
+      --surface2:  #161b22;
+      --border:    #21262d;
+      --border2:   #30363d;
+      --blue:      #1f6feb;
+      --blue-glow: rgba(31,111,235,0.35);
+      --green:     #3fb950;
+      --green-glow:rgba(63,185,80,0.3);
+      --red:       #f85149;
+      --red-glow:  rgba(248,81,73,0.35);
+      --amber:     #e3b341;
+      --text:      #e6edf3;
+      --muted:     #8b949e;
+      --mono:      'Space Mono', monospace;
+      --sans:      'Sora', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(31,111,235,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(31,111,235,0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.06) 2px,
+        rgba(0,0,0,0.06) 4px
+      );
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 2.5rem;
+    }
+
+    .header-badge {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--blue);
+      border: 1px solid var(--blue);
+      border-radius: 999px;
+      padding: 0.2rem 0.9rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 0 12px var(--blue-glow);
+    }
+
+    h1 {
+      font-size: clamp(1.6rem, 5vw, 2.4rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      background: linear-gradient(135deg, #e6edf3 30%, #58a6ff 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 0.5rem;
+    }
+
+    .header-sub {
+      font-size: 0.9rem;
+      color: var(--muted);
+      font-weight: 300;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.85rem 1.25rem;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      margin-bottom: 1.5rem;
+      border: 1px solid;
+      animation: fadeSlide 0.4s ease both;
+    }
+
+    .status-icon { font-size: 1.2rem; flex-shrink: 0; }
+
+    .status-deadlock {
+      background: rgba(248,81,73,0.12);
+      border-color: rgba(248,81,73,0.4);
+      color: #ff7b72;
+      box-shadow: 0 0 24px rgba(248,81,73,0.15);
+    }
+
+    .status-ok {
+      background: rgba(63,185,80,0.1);
+      border-color: rgba(63,185,80,0.35);
+      color: #7ee787;
+      box-shadow: 0 0 20px rgba(63,185,80,0.12);
+    }
+
+    .alert {
+      padding: 0.75rem 1.1rem;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      margin-bottom: 1.25rem;
+      border: 1px solid;
+      animation: fadeSlide 0.3s ease both;
+    }
+
+    .alert-error {
+      background: rgba(248,81,73,0.1);
+      border-color: rgba(248,81,73,0.35);
+      color: #ff7b72;
+    }
+
+    .alert-success {
+      background: rgba(63,185,80,0.08);
+      border-color: rgba(63,185,80,0.3);
+      color: #7ee787;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem 1.4rem;
+      margin-bottom: 1rem;
+      transition: border-color 0.2s;
+    }
+
+    .card:hover { border-color: var(--border2); }
+
+    .card-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .card-label::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .form-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: flex-end;
+    }
+
+    .field { flex: 1 1 140px; }
+
+    .field label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 0.4rem;
+      letter-spacing: 0.03em;
+    }
+
+    .field input[type="text"] {
+      width: 100%;
+      padding: 0.6rem 0.9rem;
+      font-size: 0.95rem;
+      font-family: var(--mono);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      transition: border-color 0.15s, box-shadow 0.15s;
+      outline: none;
+    }
+
+    .field input[type="text"]:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px var(--blue-glow);
+      background: var(--bg);
+    }
+
+    .field input[type="text"]::placeholder { color: #484f58; }
+
+    .btn {
+      font-family: var(--sans);
+      font-size: 0.875rem;
+      font-weight: 600;
+      padding: 0.6rem 1.2rem;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+      letter-spacing: 0.02em;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .btn:hover { transform: translateY(-1px); }
+    .btn:active { transform: translateY(0) scale(0.98); }
+
+    .btn-blue {
+      background: var(--blue);
+      color: #fff;
+      border-color: var(--blue);
+      box-shadow: 0 2px 12px var(--blue-glow);
+    }
+    .btn-blue:hover { background: #388bfd; box-shadow: 0 4px 20px var(--blue-glow); }
+
+    .btn-green {
+      background: var(--green);
+      color: #000;
+      border-color: var(--green);
+      box-shadow: 0 2px 12px var(--green-glow);
+    }
+    .btn-green:hover { background: #56d364; }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text);
+      border-color: var(--border2);
+    }
+    .btn-ghost:hover {
+      background: var(--surface2);
+      border-color: #58a6ff;
+      color: #58a6ff;
+      box-shadow: 0 0 12px rgba(88,166,255,0.2);
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--red);
+      border-color: rgba(248,81,73,0.35);
+    }
+    .btn-danger:hover {
+      background: rgba(248,81,73,0.12);
+      box-shadow: 0 0 12px var(--red-glow);
+    }
+
+    .btn-full { width: 100%; justify-content: center; padding: 0.7rem 1.2rem; }
+
+    .btn-xs {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 6px;
+      font-family: var(--mono);
+    }
+
+    .action-row {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .action-row form { flex: 1 1 180px; }
+
+    .legend-grid {
+      display: flex;
+      gap: 1.25rem;
+      flex-wrap: wrap;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .legend-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+    .legend-sq  { width: 12px; height: 12px; border-radius: 2px; flex-shrink: 0; }
+    .legend-line-seg { width: 28px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+
+    .nodes-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+
+    .pill-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      list-style: none;
+    }
+
+    .pill-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.25rem 0.6rem 0.25rem 0.8rem;
+      font-size: 0.85rem;
+      font-family: var(--mono);
+    }
+
+    .pill-process { border-color: rgba(31,111,235,0.4); color: #58a6ff; }
+    .pill-resource { border-color: rgba(63,185,80,0.4); color: #7ee787; }
+    .pill-empty { color: var(--muted); font-style: italic; font-size: 0.85rem; font-family: var(--mono); }
+
+    .section-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 0.85rem;
+    }
+
+    .graph-wrap { text-align: center; }
+
+    .graph-img-frame {
+      display: inline-block;
+      border: 1px solid var(--border2);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 0 40px rgba(31,111,235,0.1);
+      max-width: 100%;
+    }
+
+    .graph-img-frame img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(-6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 600px) {
+      .nodes-grid { grid-template-columns: 1fr; }
+      .form-row { flex-direction: column; }
+      .action-row { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- header -->
+  <header class="header">
+    <div class="header-badge">OS Lab Tool</div>
+    <h1>Resource Allocation Graph</h1>
+    <p class="header-sub">Deadlock detection via directed graph cycle analysis</p>
+  </header>
+
+  <!-- flash messages -->
+  {% if error %}
+  <div class="alert alert-error">⚠ {{ error }}</div>
+  {% endif %}
+  {% if success %}
+  <div class="alert alert-success">✓ {{ success }}</div>
+  {% endif %}
+
+  <!-- status banner: uses is_deadlock (True only for 2+ process cycles) -->
+  {% if is_deadlock %}
+  <div class="status status-deadlock">
+    <span class="status-icon">🔴</span>
+    <span>Deadlock Detected &mdash; Circular Wait: <span style="font-family:var(--mono);font-size:0.85em;">{{ cycle_path }}</span></span>
+  </div>
+  {% else %}
+  <div class="status status-ok">
+    <span class="status-icon">🟢</span>
+    <span>No Deadlock &mdash; System is in a safe state</span>
+  </div>
+  {% endif %}
+
+  <!-- add request edge — POST to / (no action attr = defaults to current page) -->
+  <div class="card">
+    <div class="card-label">Add Request Edge &nbsp;(Process → Resource)</div>
+    <form method="POST" action="/">
+      <input type="hidden" name="action" value="request">
+      <div class="form-row">
+        <div class="field">
+          <label for="pr-p">Process Name</label>
+          <input id="pr-p" type="text" name="process" placeholder="e.g. P1" required autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="pr-r">Resource Name</label>
+          <input id="pr-r" type="text" name="resource" placeholder="e.g. R1" required autocomplete="off">
+        </div>
+        <div style="flex:0 0 auto; padding-top:1.35rem;">
+          <button class="btn btn-blue" type="submit">＋ Add Request</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- add allocation edge — POST to / -->
+  <div class="card">
+    <div class="card-label">Add Allocation Edge &nbsp;(Resource → Process)</div>
+    <form method="POST" action="/">
+      <input type="hidden" name="action" value="allocation">
+      <div class="form-row">
+        <div class="field">
+          <label for="al-r">Resource Name</label>
+          <input id="al-r" type="text" name="resource" placeholder="e.g. R1" required autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="al-p">Process Name</label>
+          <input id="al-p" type="text" name="process" placeholder="e.g. P2" required autocomplete="off">
+        </div>
+        <div style="flex:0 0 auto; padding-top:1.35rem;">
+          <button class="btn btn-green" type="submit">＋ Add Allocation</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- legend -->
+  <div class="card">
+    <div class="card-label">Legend</div>
+    <div class="legend-grid">
+      <div class="legend-item">
+        <span class="legend-dot" style="background:#1f6feb;"></span>
+        Process node (circle)
+      </div>
+      <div class="legend-item">
+        <span class="legend-sq" style="background:#3fb950;"></span>
+        Resource node (square)
+      </div>
+      <div class="legend-item">
+        <span class="legend-line-seg" style="background:#8b949e;"></span>
+        Request edge
+      </div>
+      <div class="legend-item">
+        <span class="legend-line-seg" style="background:#3fb950;"></span>
+        Allocation edge
+      </div>
+      <div class="legend-item">
+        <span class="legend-line-seg" style="background:#f85149;"></span>
+        Circular wait (deadlock)
+      </div>
+      <div class="legend-item">
+        <span class="legend-dot" style="background:#f85149;"></span>
+        Node on cycle
+      </div>
+    </div>
+  </div>
+
+  <!-- action buttons -->
+  <div class="card">
+    <div class="action-row">
+      <!--
+        FIX: Generate Graph now uses GET to /graph — clean, works every time.
+             Reset uses POST to / — never touches /graph, no 405 error.
+      -->
+      <form method="GET" action="/graph" style="flex:1 1 180px;">
+        <button class="btn btn-ghost btn-full" type="submit">⬡ Generate Graph</button>
+      </form>
+      <form method="POST" action="/" style="flex:1 1 180px;">
+        <input type="hidden" name="action" value="reset">
+        <button class="btn btn-danger btn-full" type="submit">↺ Reset Graph</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- nodes display -->
+  <div class="nodes-grid">
+    <div class="card">
+      <p class="section-title">● Processes</p>
+      {% if processes %}
+      <ul class="pill-list">
+        {% for p in processes %}
+        <li>
+          <span class="pill-item pill-process">
+            {{ p }}
+            <!-- DELETE: POST to / so it never hits /graph -->
+            <form method="POST" action="/" style="display:inline;margin:0;">
+              <input type="hidden" name="action" value="delete_process">
+              <input type="hidden" name="node" value="{{ p }}">
+              <button class="btn btn-xs btn-danger" type="submit" title="Remove {{ p }}"
+                style="border:none;padding:0 0.3rem;background:transparent;color:rgba(248,81,73,0.7);cursor:pointer;font-size:0.9rem;">✕</button>
+            </form>
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="pill-empty">No processes yet.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <p class="section-title">■ Resources</p>
+      {% if resources %}
+      <ul class="pill-list">
+        {% for r in resources %}
+        <li>
+          <span class="pill-item pill-resource">
+            {{ r }}
+            <!-- DELETE: POST to / so it never hits /graph -->
+            <form method="POST" action="/" style="display:inline;margin:0;">
+              <input type="hidden" name="action" value="delete_resource">
+              <input type="hidden" name="node" value="{{ r }}">
+              <button class="btn btn-xs btn-danger" type="submit" title="Remove {{ r }}"
+                style="border:none;padding:0 0.3rem;background:transparent;color:rgba(248,81,73,0.7);cursor:pointer;font-size:0.9rem;">✕</button>
+            </form>
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="pill-empty">No resources yet.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- graph output -->
+  {% if graph_url %}
+  <div class="card graph-wrap">
+    <div class="card-label">Graph Output</div>
+    <div class="graph-img-frame">
+      <img src="{{ graph_url }}" alt="Resource Allocation Graph" id="graph-img">
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+</body>
+</html>
